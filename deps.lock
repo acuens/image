@@ -1,0 +1,14 @@
+# acuens/image builds against exactly this release of acuens/pack (./build.sh deps verifies every file).
+# Resolved into build/_deps/acuens-pack-v1.0.0/ from ACUENS_PACK_DIR, the verified cache, or the URL below.
+repo acuens/pack
+version 1.0.0
+tag v1.0.0
+commit 76a216e2891064dd06f42ad52583587579ec1e81
+url https://github.com/acuens/pack/releases/download/v1.0.0/acuens-pack-v1.0.0-source.tar.gz
+tarball_sha256 pending
+file 1dff025010e647a6f34b5a6baee1d0af07682a7e066bb72a250f1cec361bd91c LICENSE
+file 14b0ca28235dd5ad79e26e72afb8857a6ee18c89c3aa3623e08318ea61132111 include/acuens_pack.h
+file c27ba7d91f57e36a56cadc069dcbe60f77fa0eda0f0bfa80f03728addca1a230 src/apk_internal.h
+file f2035ce3aacd2a6800408973ddf45020ac863833248cd60ca6106e0d555f2b5c src/apk_util.c
+file 49a72de22653434ad2609cff69ce3995fffffc8175aa75c4f90bb64808dbdf4b src/apk_hash.c
+file 5cf2da91eb069cdbe3b465d0ea2f54ccabb78f86d898eb7addfa0883b5eeccdc src/apk_deflate.c

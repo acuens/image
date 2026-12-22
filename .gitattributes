@@ -1,0 +1,12 @@
+* text=auto eol=lf
+*.jpg binary
+*.png binary
+*.webp binary
+*.bmp binary
+*.ico binary
+*.cur binary
+*.qoi binary
+*.ppm binary
+*.pgm binary
+*.pam binary
+*.bin binary
