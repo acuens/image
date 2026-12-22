@@ -584,6 +584,115 @@ static void test_metadata(void) {
     free(icc);
 }
 
+/* a chunk of a RIFF file at d, whose data may be there already; pad: made even, as it should be. Its end */
+static uint8_t *riff_chunk(uint8_t *d, const char *tag, const void *p, size_t n, int pad) {
+    memmove(d + 8, p, n), memcpy(d, tag, 4), put32(d + 4, (uint32_t)n, 0);
+    d += 8 + n;
+    if (pad && (n & 1)) *d++ = 0;
+    return d;
+}
+/* the beginning of an animation of w x h, with a profile or without; riff_end sets the size */
+static uint8_t *riff_head(uint8_t *p, uint32_t w, uint32_t h, int flags, int icc) {
+    uint8_t x[11];
+    put32(x, (uint32_t)flags, 0), put32(x + 4, w - 1, 0), put32(x + 7, h - 1, 0); /* 24 bits each */
+    memcpy(p, "RIFF\0\0\0\0WEBP", 12);
+    p = riff_chunk(p + 12, "VP8X", x, 10, 1);
+    if (icc) p = riff_chunk(p, "ICCP", "icc", 3, 1);
+    return riff_chunk(p, "ANIM", "\1\2\3\4\0\0", 6, 1);
+}
+static size_t riff_end(uint8_t *p, const uint8_t *end) {
+    put32(p + 4, (uint32_t)(end - p - 8), 0);
+    return (size_t)(end - p);
+}
+/* the 16 bytes a frame of w x h begins with */
+static void frame_head(uint8_t *d, uint32_t w, uint32_t h) { put32(d, 0, 0), put32(d + 3, 0, 0), put32(d + 6, w - 1, 0), put32(d + 9, h - 1, 0), put32(d + 12, 70, 0); }
+
+/* Animations whose frames are odd in ways other programs write them, or hold what no frame may: strip gives
+ * exactly the file with nothing but the pictures, each of them even, and no frame is lost. */
+static void test_frames(void) {
+    enum { LEVELS = 30000 };
+    const size_t cap = 2 * LEVELS * 24 + 4096;
+    uint8_t *const p = (uint8_t *)malloc(cap), *const want = (uint8_t *)malloc(cap), *const body = (uint8_t *)malloc(cap);
+    aimg_image m[2], a;
+    file f[2], s;
+    aimg_info info;
+    int i, k, how, flags, rc;
+    size_t n, bytes;
+    memset(m, 0, sizeof m), memset(f, 0, sizeof f);
+    for (k = 0; k < 2; k++) { /* k: the size of the VP8L data is odd */
+        for (i = 0; i < 40 && !f[k].p; i++) {
+            m[k] = picture(K_PHOTO, 6, 5, AIMG_PIX_RGB8, (uint32_t)(40 * k + i));
+            f[k] = encode(&m[k], AIMG_FMT_WEBP, 0, 1);
+            if ((f[k].p[16] & 1) != k) aimg_free(f[k].p), aimg_image_free(&m[k]), f[k].p = NULL;
+        }
+        CHECK(f[k].p && !memcmp(f[k].p + 12, "VP8L", 4), "no VP8L of the right size");
+        if (!f[k].p) goto done;
+    }
+    for (how = 0; how < 7; how++)
+        for (i = 0; i < 4; i++) /* which picture is in which frame */
+            for (flags = 0; flags < 2; flags++) {
+                const int64_t base = live();
+                uint8_t *d = riff_head(p, 6, 5, 0x3e, 1), *w = riff_head(want, 6, 5, flags ? 0x32 : 0x12, flags);
+                for (k = 0; k < 2; k++) {
+                    const file *const g = &f[i >> k & 1];
+                    const size_t len = g->p[16];
+                    uint8_t *e = body + 16;
+                    frame_head(body, 6, 5);
+                    if (how == 3) e = riff_chunk(e, "junk", "abc", 3, 1);
+                    if (how == 4) e = riff_chunk(riff_chunk(riff_chunk(e, "VP8X", "0123456789", 10, 1), "ANIM", "012345", 6, 1), "ICCP", "secret!", 7, 1);
+                    if (how == 5) e = riff_chunk(e, "ANMF", body, 16, 1), e = riff_chunk(e, "EXIF", "secret!", 7, 1);
+                    e = riff_chunk(e, "VP8L", g->p + 20, len, how != 0); /* 0: the frame is odd, not its picture */
+                    if (how == 2) e = riff_chunk(e, "junk", "abc", 3, 0);
+                    if (how == 6 && k) memcpy(e, "VP8L\xff\0\0\0abc", 11), e += 11; /* cut off; in the first frame that makes a bad file */
+                    d = riff_chunk(d, "ANMF", body, (size_t)(e - body), 1);
+                    if (!k) d = riff_chunk(d, "XMP ", "<x/>1", 5, 1);
+                    e = riff_chunk(body + 16, "VP8L", g->p + 20, len, 1);
+                    w = riff_chunk(w, "ANMF", body, (size_t)(e - body), 1);
+                }
+                n = riff_end(p, d), bytes = riff_end(want, w);
+                CHECK(!aimg_inspect(p, n, &info) && info.frame_count == 2 && info.has_icc && info.has_xmp, "frames, way %d: %u", how, info.frame_count);
+                rc = aimg_strip_metadata(p, n, flags, &s.p, &s.n);
+                CHECK(!rc && s.n == bytes && !memcmp(s.p, want, bytes), "strip of frames, way %d, pictures %d, flags %d: %s, %d bytes, not %d", how, i, flags, aimg_strerror(rc), (int)s.n, (int)bytes);
+                CHECK(!aimg_inspect(s.p, s.n, &info) && info.frame_count == 2 && info.animated && info.has_icc == flags && !info.has_xmp, "strip, way %d: %u frames", how, info.frame_count);
+                for (k = 0; k < 2 && s.n == bytes; k++) { /* each frame's picture, as a file of its own */
+                    const uint8_t *q = s.p + 12;
+                    int skip = k + 1;
+                    while (memcmp(q, "ANMF", 4) || --skip) q += 8 + (((size_t)q[4] + q[5] * 256u + 1) & ~(size_t)1);
+                    n = (size_t)q[4] + q[5] * 256u - 16;
+                    memcpy(p, "RIFF\0\0\0\0WEBP", 12), memcpy(p + 12, q + 24, n);
+                    CHECK(!decode(p, riff_end(p, p + 12 + n), AIMG_DEC_STRICT, 0, &a) && same_pixels(&a, &m[i >> k & 1]), "strip, way %d: other pixels in frame %d", how, k + 1);
+                    aimg_image_free(&a);
+                }
+                aimg_free(s.p);
+                CHECK(live() == base, "strip, way %d: %d bytes left", how, (int)(live() - base));
+            }
+    for (how = 0; how < 3; how++) { /* frames in frames, so many that no stack has room for them: in the second or the first frame, in both */
+        const int64_t base = live();
+        uint8_t *d = riff_head(p, 6, 5, 2, 0), *w = riff_head(want, 6, 5, 2, 0);
+        for (k = 0; k < 2; k++) {
+            uint8_t *e;
+            const size_t len = (size_t)(riff_chunk(body + 16, "VP8L", f[1].p + 20, f[1].p[16], 1) - body);
+            frame_head(body, 6, 5);
+            w = riff_chunk(w, "ANMF", body, len, 1);
+            e = body + len;
+            if (how == 2 || k != how)
+                for (i = 0; i < LEVELS; i++, e += 24) memcpy(e, "ANMF", 4), put32(e + 4, (uint32_t)(LEVELS - 1 - i) * 24 + 16, 0), frame_head(e + 8, 6, 5);
+            d = riff_chunk(d, "ANMF", body, (size_t)(e - body), 1);
+        }
+        n = riff_end(p, d), bytes = riff_end(want, w);
+        CHECK(!aimg_inspect(p, n, &info) && info.frame_count == 2, "%d levels of frames: %u", LEVELS, info.frame_count);
+        CHECK(!decode(p, n, 0, 0, &a) && same_pixels(&a, &m[1]), "%d levels of frames: the picture", LEVELS);
+        aimg_image_free(&a);
+        rc = aimg_strip_metadata(p, n, 0, &s.p, &s.n);
+        CHECK(!rc && s.n == bytes && !memcmp(s.p, want, bytes), "%d levels of frames: strip: %s, %d bytes, not %d", LEVELS, aimg_strerror(rc), (int)s.n, (int)bytes);
+        aimg_free(s.p);
+        CHECK(live() == base, "%d levels of frames: %d bytes left", LEVELS, (int)(live() - base));
+    }
+done:
+    for (k = 0; k < 2; k++) aimg_free(f[k].p), aimg_image_free(&m[k]);
+    free(p), free(want), free(body);
+}
+
 /* where orientation o has pixel (x, y) of the upright w x h picture */
 static void test_geometry(void) {
     static const uint32_t SIZE[][2] = {{1, 1}, {5, 3}, {4, 9}, {64, 1}, {33, 40}};
@@ -1471,6 +1580,21 @@ static void fuzz(int group, int times) {
         else aimg_free(f[count].p);
         aimg_image_free(&m);
     }
+    if (group == 2) { /* and an animation with frames of an odd size */
+        const file *const g = &f[4]; /* webp-ll-animated.webp */
+        size_t at = 12, to = 12;
+        CHECK((f[count].p = (uint8_t *)aimg_alloc(2 * g->n)) != NULL, "fuzz material");
+        for (memcpy(f[count].p, g->p, 12); at < g->n; at += 8 + g->p[at + 4] + g->p[at + 5] * 256u) {
+            const size_t len = g->p[at + 4] + g->p[at + 5] * 256u;
+            const int frame = !memcmp(g->p + at, "ANMF", 4);
+            uint8_t *const d = f[count].p + to;
+            memcpy(d + 8, g->p + at + 8, len);
+            if (frame) memcpy(d + 8 + len, "junk\1\0\0\0x", 9);
+            to = (size_t)(riff_chunk(d, frame ? "ANMF" : (const char *)g->p + at, d + 8, len + (frame ? 9 : 0), 1) - f[count].p);
+        }
+        put32(f[count].p + 4, (uint32_t)to - 8, 0);
+        f[count++].n = to;
+    }
     for (i = 0; i < times; i++) {
         const file *const s = &f[below((size_t)count)], *const other = &f[below((size_t)count)];
         const int64_t base = live();
@@ -1505,6 +1629,10 @@ static void fuzz(int group, int times) {
                 const int rc2 = aimg_decode(q, qn, &o, &b);
                 CHECK(!rc2 && same_pixels(&a, &b), "strip changes the picture: %d, input %d", rc2, i);
                 aimg_image_free(&b);
+            }
+            if (format) {
+                const uint32_t frames = info.frame_count;
+                CHECK(!aimg_inspect(q, qn, &info) && info.frame_count == frames, "strip leaves %u of %u frames, input %d", info.frame_count, frames, i);
             }
             CHECK(aimg_inspect(q, qn, &info) || (!info.has_exif && !info.has_gps && !info.has_xmp && !info.has_text), "strip leaves metadata, input %d", i);
             aimg_free(q);
@@ -1572,6 +1700,7 @@ int main(int argc, char **argv) {
     part("round trips", test_round_trips);
     part("row distances", test_strides);
     part("metadata", test_metadata);
+    part("frames without metadata", test_frames);
     part("crop, rotate, flip, orient, pad", test_geometry);
     part("pixel formats", test_formats_of_pixels);
     part("resize", test_resize);

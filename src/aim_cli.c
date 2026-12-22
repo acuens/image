@@ -297,10 +297,26 @@ static int check(cli *c, int fmt) {
     return 0;
 }
 
+static int option(const char *s) { /* its place in OPTS, or NOPT */
+    int o;
+    for (o = 0; o < NOPT && !same(OPTS[o].name, s) && (!OPTS[o].brief[0] || !same(OPTS[o].brief, s)); o++) {
+    }
+    return o;
+}
+/* --json is somewhere, and not as the value of an option or as a path behind -- */
+static int wants_json(int argc, char **argv) {
+    int i, o;
+    for (i = 1; i < argc && !same(argv[i], "--"); i++) {
+        if ((o = option(argv[i])) == O_JSON) return 1;
+        if (o < NOPT && OPTS[o].value != V_NONE) i++;
+    }
+    return 0;
+}
+
 static int parse(cli *c, int argc, char **argv) {
     int i, k, paths = 0;
     c->cmd = NCMD;
-    for (i = 1; i < argc && !same(argv[i], "--"); i++) c->json |= same(argv[i], "--json");
+    c->json = wants_json(argc, argv);
     for (i = 1; i < argc; i++) {
         const char *const s = argv[i], *v;
         int o;
@@ -318,14 +334,13 @@ static int parse(cli *c, int argc, char **argv) {
             paths = 1;
             continue;
         }
-        for (o = 0; o < NOPT && !same(OPTS[o].name, s) && (!OPTS[o].brief[0] || !same(OPTS[o].brief, s)); o++) {
-        }
+        o = option(s);
         if (o == NOPT || (c->cmd < NCMD && !(OPTS[o].cmds >> c->cmd & 1))) return usage_error(c, "unknown option", s);
         if (has(c, o)) return usage_error(c, "option given twice:", s);
         c->given |= 1u << o;
         if (OPTS[o].value == V_NONE) continue;
         v = i + 1 < argc ? argv[++i] : NULL;
-        if (!v || !*v || *v == '-') return usage_error(c, "missing value after", s);
+        if (!v || !*v || same(v, "-")) return usage_error(c, "missing value after", s);
         c->text[o] = v;
         if (OPTS[o].value == V_NUMBER) {
             const char *const p = number(v, OPTS[o].hi, &c->num[o]);
@@ -784,10 +799,8 @@ static int run_main(int argc, char **argv) {
     c = (cli *)aim_calloc(sizeof *c);
     if (c) c->path = (const char **)aim_array((uint64_t)argc + 1, sizeof *c->path, 0);
     if (!c || !c->path) {
-        int json = 0;
-        for (i = 1; i < argc && !same(argv[i], "--"); i++) json |= same(argv[i], "--json");
         aim_free(c);
-        if (json) fputs("{\"schema\":\"" AIMG_SCHEMA "\",\"version\":\"" AIMG_VERSION "\",\"command\":\"\",\"ok\":false,\"error\":\"out of memory\"}\n", stdout);
+        if (wants_json(argc, argv)) fputs("{\"schema\":\"" AIMG_SCHEMA "\",\"version\":\"" AIMG_VERSION "\",\"command\":\"\",\"ok\":false,\"error\":\"out of memory\"}\n", stdout);
         else fputs("acuens-image: out of memory\n", stderr);
         fflush(stdout);
         return 1;

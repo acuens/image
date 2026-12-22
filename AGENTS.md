@@ -26,8 +26,8 @@ module. Using it rather than changing it? Read `skills/acuens-image/SKILL.md`. H
   `aarch64-w64-mingw32`, wasm32. Sources are ASCII with LF line ends; `build.sh` runs in Bash 3.2.
 - **Size gates**: the CLI at most 235,000 B (Windows GCC), 275,000 (Windows Clang), 225,000 (Linux GCC),
   265,000 (Linux Clang, macOS); the wasm32 module 174,080 B with no import.
-- **CLI contract**: table-driven options in `aim_cli.c`; `--json` anywhere; exit 2 for the command line, 1
-  for everything else; with `--json` one line on stdout and nothing on stderr.
+- **CLI contract**: table-driven options in `aim_cli.c`; `--json` anywhere but as an option's value; exit
+  2 for the command line, 1 for everything else; with `--json` one line on stdout and nothing on stderr.
 - **No private data** in files, commits or remotes (`./build.sh audit privacy`).
 
 ## Commands

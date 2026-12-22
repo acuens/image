@@ -106,7 +106,9 @@ neighbours in a 9 x 8 one.
 
 `aimg_inspect` walks segments and chunks and reads EXIF in place. `aimg_strip_metadata` copies what a picture
 needs and leaves out the rest: unknown blocks and bytes after the end go too. Entropy-coded data is never
-touched. A WebP file that needs no `VP8X` afterwards loses it.
+touched. A WebP file that needs no `VP8X` afterwards loses it. Of an animation's frames only `ALPH`, `VP8 ` and
+`VP8L` are copied; a frame in a frame is an unknown chunk, so nothing goes deeper than one level. Sizes and
+padding of chunks come from what was written (`aim_chunk_close`), not from the file that was read.
 
 ## Files
 

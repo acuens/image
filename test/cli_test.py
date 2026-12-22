@@ -198,6 +198,26 @@ def test_usage():
         rc, out, err = run("inspect", "--", name, cwd=os.path.dirname(d))
         check(rc == 0 and [b"width", b"20"] in lines(out) and err == b"", "inspect -- %s: %d %r" % (name, rc, err))
     answer(*run("convert", "-o", "z.png", "--json", "--", "--json", cwd=os.path.dirname(d)), 0, "convert -- --json")
+    # the value of an option is a value, whatever it looks like: --json, --, -q
+    src = vector("jpeg-gray.jpg")
+    bare = path("value", "bare.jpg")
+    ask("strip", src, "-o", bare)
+    d = os.path.dirname(bare)
+    for name in ("--json", "--", "-q", "--output"):
+        for o in ("-o", "--output"):
+            rc, out, err = run("strip", src, o, name, cwd=d)
+            check(rc == 0 and err == b"" and out.count(b"\n") == 1 and b" -> " + name.encode() + b": jpeg " in out and read(os.path.join(d, name)) == read(bare), "strip %s %s: %d %r %r" % (o, name, rc, out, err))
+            os.remove(os.path.join(d, name))
+            for a in (["strip", src, o, name, "--json"], ["--json", "strip", o, name, src], ["strip", o, name, "--json", "--", src]):
+                j = answer(*run(*a, cwd=d), 0, str(a))
+                check(j.get("output") == name and read(os.path.join(d, name)) == read(bare), str(a))
+                os.remove(os.path.join(d, name))
+    for a in (["strip", src, "-o", "--json", "-o", "x.jpg"], ["convert", src, "-o", "x.jpg", "-q", "--json"], ["convert", src, "-o", "x.jpg", "-f", "--json"], ["convert", src, "-o", "--json"],
+              ["resize", src, "-o", "x.jpg", "--width", "--json"], ["convert", src, "-o", "x.ico", "--sizes", "--json"], ["inspect", src, "-o", "--json"]):
+        rc, out, err = run(*a, cwd=d)
+        check(rc == 2 and out == b"" and err.startswith(b"acuens-image: ") and err.count(b"\n") == 1, "%s: exit %d, %r, %r" % (a, rc, out, err))
+        answer(*run(*a, "--json", cwd=d), 2, str(a) + " --json")
+    check(sorted(os.listdir(d)) == ["bare.jpg"], "files left: %s" % sorted(os.listdir(d)))
 
 
 def test_inspect():

@@ -135,7 +135,7 @@ static uint32_t *picture(int rc, const aimg_image *a) {
 static int source(aimg_image *a, uint8_t *pixels, uint32_t w, uint32_t h, int pixfmt) {
     const uint64_t row = (uint64_t)w * aimg_pixel_size(pixfmt);
     memset(a, 0, sizeof *a);
-    if (!pixels || !row || !h || row * h > AIM_ALLOC_MAX) return AIMG_ERR_ARG;
+    if (!pixels || !row || !h || row > AIM_ALLOC_MAX / h) return AIMG_ERR_ARG;
     a->pixels = pixels, a->w = w, a->h = h, a->pixfmt = pixfmt, a->stride = (size_t)row;
     return AIMG_OK;
 }

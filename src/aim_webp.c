@@ -1129,12 +1129,12 @@ done:
 
 /* ------------------------------------------------------------------ encoding a file */
 
-static size_t open_chunk(aim_buf *b, const char *tag) {
+size_t aim_chunk_open(aim_buf *b, const char *tag) {
     aim_put(b, tag, 4);
     aim_putle(b, 0, 4);
     return b->n;
 }
-static void close_chunk(aim_buf *b, size_t at) {
+void aim_chunk_close(aim_buf *b, size_t at) {
     const size_t n = b->n - at;
     int i;
     if (b->rc) return;
@@ -1146,9 +1146,9 @@ static void close_chunk(aim_buf *b, size_t at) {
     for (i = 0; i < 4 && !b->rc; i++) b->p[at - 4 + (size_t)i] = (uint8_t)(n >> 8 * i);
 }
 static void chunk(aim_buf *b, const char *tag, const uint8_t *p, size_t n) {
-    const size_t at = open_chunk(b, tag);
+    const size_t at = aim_chunk_open(b, tag);
     aim_put(b, p, n);
-    close_chunk(b, at);
+    aim_chunk_close(b, at);
 }
 
 int aim_webp_encode(const aimg_image *img, const aimg_enc_opts *o, aim_buf *b) {
@@ -1159,23 +1159,23 @@ int aim_webp_encode(const aimg_image *img, const aimg_enc_opts *o, aim_buf *b) {
     if (w > most || h > most) return AIMG_ERR_LIMIT;
     if ((rc = aim_to_rgba(img, &px, &opaque, NULL)) != 0) return rc;
     alph = !opaque && !o->lossless;
-    riff = open_chunk(b, "RIFF");
+    riff = aim_chunk_open(b, "RIFF");
     aim_put(b, "WEBP", 4);
     if (alph || o->icc_size || o->exif_size) {
-        at = open_chunk(b, "VP8X");
+        at = aim_chunk_open(b, "VP8X");
         aim_putle(b, (o->icc_size ? 0x20u : 0) | (opaque ? 0 : 0x10u) | (o->exif_size ? 8u : 0), 4);
         aim_putle(b, w - 1, 3);
         aim_putle(b, h - 1, 3);
-        close_chunk(b, at);
+        aim_chunk_close(b, at);
     }
     if (o->icc_size) chunk(b, "ICCP", o->icc, o->icc_size);
     if (alph) {
-        at = open_chunk(b, "ALPH");
+        at = aim_chunk_open(b, "ALPH");
         aim_put8(b, 1); /* VP8L, no filter */
         rc = vp8l_encode(px, w, h, 1, b);
-        close_chunk(b, at);
+        aim_chunk_close(b, at);
     }
-    at = open_chunk(b, o->lossless ? "VP8L" : "VP8 ");
+    at = aim_chunk_open(b, o->lossless ? "VP8L" : "VP8 ");
     if (rc) {
     } else if (o->lossless) {
         aim_put8(b, 0x2f);
@@ -1184,9 +1184,9 @@ int aim_webp_encode(const aimg_image *img, const aimg_enc_opts *o, aim_buf *b) {
     } else {
         rc = aim_vp8_encode(px, w, h, o->quality, b);
     }
-    close_chunk(b, at);
+    aim_chunk_close(b, at);
     if (o->exif_size) chunk(b, "EXIF", o->exif, o->exif_size);
-    close_chunk(b, riff);
+    aim_chunk_close(b, riff);
     aim_free(px);
     return rc ? rc : b->rc;
 }

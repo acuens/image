@@ -140,6 +140,11 @@ int aim_vp8_size(const uint8_t *p, size_t n, uint32_t *w, uint32_t *h);
 int aim_vp8_decode(const uint8_t *p, size_t n, uint8_t *rgba, size_t stride, uint32_t w, uint32_t h, unsigned per);
 int aim_vp8_encode(const uint8_t *rgba, uint32_t w, uint32_t h, int quality, aim_buf *b);
 
+/* A chunk of a RIFF file in b. open: its head; the place its data begins. close: writes the size of the data
+ * that is really there and makes it even */
+size_t aim_chunk_open(aim_buf *b, const char *tag);
+void aim_chunk_close(aim_buf *b, size_t at);
+
 /* the chunks of a WebP file */
 typedef struct aim_webp {
     uint32_t w, h;     /* canvas */

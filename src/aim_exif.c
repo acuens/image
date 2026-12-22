@@ -307,49 +307,45 @@ static int png_strip(const uint8_t *p, size_t n, int keep_icc, aim_buf *b) {
 
 /* ------------------------------------------------------------------ WebP */
 
-/* the chunks of p that belong to the picture */
-static void webp_copy(const uint8_t *p, size_t n, int keep_icc, int simple, aim_buf *b) {
+/* The chunks of p that belong to the picture. inside: of a frame, which holds nothing but its picture: a frame
+ * in a frame is no more than an unknown chunk. The size of a frame, and whether it is odd, may change. */
+static void webp_copy(const uint8_t *p, size_t n, int keep_icc, int simple, int inside, aim_buf *b) {
     size_t at = 0;
     while (n - at >= 8) {
         const uint32_t tag = aim_be32(p + at), len = aim_le32(p + at + 4);
-        const size_t head = b->n;
+        const size_t data = b->n + 8;
         const uint8_t *const s = p + at + 8;
         if (len > n - at - 8) break;
         at += 8 + (size_t)len;
         if (at < n) at += len & 1;
-        if (tag == TAG('A', 'N', 'M', 'F') && len >= 16) {
+        if (tag == TAG('V', 'P', '8', ' ') || tag == TAG('V', 'P', '8', 'L') || tag == TAG('A', 'L', 'P', 'H') ||
+            (!inside && (tag == TAG('A', 'N', 'I', 'M') || (keep_icc && tag == TAG('I', 'C', 'C', 'P'))))) {
+            aim_put(b, s - 8, 8 + (size_t)len);
+        } else if (inside) {
+            continue;
+        } else if (tag == TAG('A', 'N', 'M', 'F') && len >= 16) {
             aim_put(b, s - 8, 24);
-            webp_copy(s + 16, len - 16, 0, 0, b);
-            if (b->rc) return;
-            b->p[head + 4] = (uint8_t)(b->n - head - 8), b->p[head + 5] = (uint8_t)((b->n - head - 8) >> 8);
-            b->p[head + 6] = (uint8_t)((b->n - head - 8) >> 16), b->p[head + 7] = (uint8_t)((b->n - head - 8) >> 24);
-        } else if (tag == TAG('V', 'P', '8', 'X') && len >= 10) {
-            if (simple) continue;
+            webp_copy(s + 16, len - 16, 0, 0, 1, b);
+        } else if (tag == TAG('V', 'P', '8', 'X') && len >= 10 && !simple) {
             aim_put(b, s - 8, 8);
             aim_put8(b, s[0] & (keep_icc ? 0x32 : 0x12)); /* ICC, alpha, animation */
             aim_put(b, s + 1, len - 1);
-        } else if (tag == TAG('V', 'P', '8', ' ') || tag == TAG('V', 'P', '8', 'L') || tag == TAG('A', 'L', 'P', 'H') || tag == TAG('A', 'N', 'I', 'M') ||
-                   (keep_icc && tag == TAG('I', 'C', 'C', 'P'))) {
-            aim_put(b, s - 8, 8 + (size_t)len);
         } else {
             continue;
         }
-        if (len & 1) aim_put8(b, 0);
+        aim_chunk_close(b, data);
     }
 }
 
 static int webp_strip(const uint8_t *p, size_t n, int keep_icc, aim_buf *b) {
     aim_webp w;
-    int rc = aim_webp_parse(p, n, &w);
-    uint32_t size;
+    const int rc = aim_webp_parse(p, n, &w);
     if (rc) return rc;
     aim_put(b, "RIFF\0\0\0\0WEBP", 12);
     /* the simplest file, when that says all there is: VP8X can promise alpha that the picture itself does not mention */
-    webp_copy(p + 12, w.end - 12, keep_icc, !w.frames && !w.alph && !(keep_icc && w.icc) && (!(w.flags & 0x10) || (w.lossless && w.img[4] & 0x10)), b);
-    if (b->rc) return b->rc;
-    size = (uint32_t)(b->n - 8);
-    b->p[4] = (uint8_t)size, b->p[5] = (uint8_t)(size >> 8), b->p[6] = (uint8_t)(size >> 16), b->p[7] = (uint8_t)(size >> 24);
-    return AIMG_OK;
+    webp_copy(p + 12, w.end - 12, keep_icc, !w.frames && !w.alph && !(keep_icc && w.icc) && (!(w.flags & 0x10) || (w.lossless && w.img[4] & 0x10)), 0, b);
+    aim_chunk_close(b, 8);
+    return b->rc;
 }
 
 static int webp_info(const uint8_t *p, size_t n, aimg_info *f) {

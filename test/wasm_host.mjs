@@ -123,6 +123,16 @@ const exif = Buffer.from("\xff\xe1\0\x4aExif\0\0II*\0\x08\0\0\0\x02\0\x0f\x01\x0
 const tagged = Buffer.concat([jpeg.slice(0, 2), exif, jpeg.slice(2)]), seen = inspect(tagged), bare = strip(tagged);
 check(seen.has_exif && seen.has_gps && seen.camera_make === "Acme", "EXIF and GPS are seen: " + JSON.stringify(seen));
 check(!inspect(bare).has_exif && !inspect(bare).has_gps && !Buffer.from(bare).includes("Acme") && same(decode(bare).data, decode(tagged).data), "strip: no EXIF, the same pixels");
+const u32 = (v) => { const b = Buffer.alloc(4); b.writeUInt32LE(v); return b; }, chunk = (tag, b) => Buffer.concat([Buffer.from(tag), u32(b.length), b, Buffer.alloc(b.length & 1)]);
+const webp = (...parts) => { const b = Buffer.concat(parts); return Buffer.concat([Buffer.from("RIFF"), u32(b.length + 4), Buffer.from("WEBP"), b]); };
+{ // two frames, and 30,000 levels of frames in the second: far more than the stack has room for
+  const box = Buffer.from("\0\0\0\0\0\0\x0f\0\0\x0f\0\0\x46\0\0\0", "latin1"), dot = Buffer.from(encode(make(16, 16, RGB), WEBP, 0, LOSSLESS)).subarray(12);
+  const head = [chunk("VP8X", Buffer.from("\x02\0\0\0\x0f\0\0\x0f\0\0", "latin1")), chunk("ANIM", Buffer.alloc(6)), chunk("ANMF", Buffer.concat([box, dot]))];
+  const levels = Array.from({ length: 30000 }, (_, i) => Buffer.concat([Buffer.from("ANMF"), u32(24 * (29999 - i) + 16), box]));
+  const deep = webp(...head, chunk("ANMF", Buffer.concat([box, dot, ...levels])));
+  check(deep.length > 720000 && inspect(deep).frame_count === 2 && same(strip(deep), webp(...head, head[2])), "strip: 30,000 levels of frames");
+  check(same(strip(webp(...head, head[2])), webp(...head, head[2])), "strip: two frames stay");
+}
 const h1 = hash(jpeg), h2 = hash(encode(small, WEBP, 60)), h3 = hash(encode(icon, PNG));
 check(distance(h1.phash, h2.phash) <= 6 && distance(h1.dhash, h2.dhash) <= 6 && distance(h1.phash, h3.phash) >= 20, "perceptual hashes");
 check(/^[0-9a-f]{64}$/.test(h1.blake3) && h1.blake3 !== h2.blake3, "BLAKE3");
@@ -142,7 +152,7 @@ check(e.aimg_wasm_alloc(0) === 0, "aimg_wasm_alloc(0)");
 check(e.memory.buffer.byteLength === before && mem().slice(canary, canary + 4096).every((v) => v === 0x5a), "a refused size changes nothing");
 const next = put(new Uint8Array(4096));
 check(mem().slice(canary, canary + 4096).every((v) => v === 0x5a), "the next block is another one");
-for (const [w, h] of [[0x10000, 0x10000], [0xffffffff, 0xffffffff], [0x40000001, 4], [0, 5], [0x80000000, 2]]) {
+for (const [w, h] of [[0x10000, 0x10000], [0xffffffff, 0xffffffff], [0x40000001, 4], [0, 5], [0x80000000, 2], [0x80000000, 0x80000000], [0x40000000, 0x40000000]]) {
   check(e.aimg_wasm_encode(canary, w, h, RGBA, PNG, 0, 0, 0) === 0 && e.aimg_wasm_err() < 0, `encode ${w} x ${h}`);
   check(e.aimg_wasm_resize(canary, w, h, RGBA, 10, 10, 0, 0, 0) === 0, `resize from ${w} x ${h}`);
   check(e.aimg_wasm_resize(canary, 32, 32, RGBA, w, h, 0, 0, 0) === 0 || w === 0, `resize to ${w} x ${h}`);

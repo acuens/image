@@ -48,7 +48,8 @@ acuens-image --selftest | --bench | --version | --help
 - **Alpha** in JPEG, PPM and PGM is laid on white. PGM is gray.
 - **`-o` is required**, never `-` for stdout. OUT is replaced only by a complete file; on an error the old
   file is still there. OUT may be INPUT.
-- **Paths starting with `-`** go behind `--`. After it everything is a path, `--json` too.
+- **Paths starting with `-`** go behind `--`. After it everything is a path, `--json` too. What follows
+  `-o` is OUT whatever it looks like: `-o --json` writes a file of that name, so never leave OUT out.
 - **Limits**: 32,768 pixels a side, 64 MP, 256 MiB decoded. A JPEG that ends early is read as far as it
   goes and the answer has `"truncated":true`.
 - Not supported (exit code 1, "not supported"): TIFF, JPEG XL, AVIF, GIF, 12-bit, lossless and arithmetic
