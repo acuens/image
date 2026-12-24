@@ -190,6 +190,13 @@ def audit_wasm(path, maxb, header):
             exports.append(b[j:j + ln].decode())
             j += ln + 1
             _, j = leb(b, j)
+    stack = low = None  # the first global is the stack pointer; low: where the first data segment goes
+    if 6 in secs:
+        _, j = leb(b, secs[6][0])
+        stack = leb(b, j + 3)[0] if b[j:j + 3] == b"\x7f\x01\x41" else None
+    if 11 in secs:
+        _, j = leb(b, secs[11][0])
+        low = leb(b, j + 2)[0] if b[j:j + 2] == b"\0\x41" else None
     want = sorted(set(re.findall(r"\b(aimg_[a-z0-9_]+)\(", read(header).decode())))
     want = [f for f in want if not f.endswith("_file")]  # files on disk
     want += ["aimg_wasm_" + x for x in ("alloc", "free", "reset", "err", "decode", "encode", "resize", "inspect", "strip", "hash")]
@@ -199,9 +206,10 @@ def audit_wasm(path, maxb, header):
     check(not missing, "wasm: public functions not exported: %s" % missing[:8])
     check(not [e for e in exports if e not in ("memory", "__indirect_function_table") and not e.startswith("aimg_")], "wasm: exports outside aimg_")
     check("memory" in exports, "wasm: no memory")
+    check(stack and low and stack <= low, "wasm: the stack does not come first in memory (it starts at %s, the data at %s): --stack-first" % (stack, low))
     if not FAILS:
-        print("audit wasm: %s %d B (limit %d, %d to spare), 0 imports, %d exports (memory, the aimg_wasm_ functions and every public function of acuens_image.h but those for files on disk); "
-              "built with --target=wasm32 -nostdlib: no C library, no OS header" % (os.path.basename(path), len(b), maxb, maxb - len(b),
+        print("audit wasm: %s %d B (limit %d, %d to spare), 0 imports, a stack of %d B below all data, %d exports (memory, the aimg_wasm_ functions and every public function of acuens_image.h but those for files on disk); "
+              "built with --target=wasm32 -nostdlib: no C library, no OS header" % (os.path.basename(path), len(b), maxb, maxb - len(b), stack,
                                                                                     len(exports)))
 
 
@@ -285,7 +293,7 @@ def audit_source(root):
     check(sh.startswith("#!/usr/bin/env bash") and "set -euo pipefail" in sh, "source: build.sh header")
     check("-std=c99 -O2 -Wall -Wextra -Wpedantic -Werror -ffp-contract=off" in sh and "-march=native" not in sh, "source: build.sh warning flags")
     check("-fsanitize=undefined -fsanitize-trap=all" in sh and "-fsanitize=address,undefined" in sh and "detect_leaks=1:abort_on_error=1" in sh and
-          "--target=wasm32 -nostdlib" in sh and "aarch64-w64-mingw32" in sh and "#include <windows.h>" in sh,
+          "--target=wasm32 -nostdlib" in sh and "-Wl,--stack-first" in sh and "aarch64-w64-mingw32" in sh and "#include <windows.h>" in sh,
           "source: build.sh sanitizers, wasm32 and ARM64 checks")
     used = "".join(code_only(read(os.path.join(root, f)).decode("utf-8")) for f in files if re.fullmatch(r"src/aim_\w+\.[ch]", f))
     lent = sorted(set(re.findall(r"\bapack_\w+(?=\()", used)))
@@ -320,7 +328,7 @@ def audit_source(root):
 
 # ---------------------------------------------------------------- deps.lock
 
-LOCK = {"repo": "acuens/pack", "version": "1.0.0", "tag": "v1.0.0", "commit": "76a216e2891064dd06f42ad52583587579ec1e81",
+LOCK = {"repo": "acuens/pack", "version": "1.0.0", "tag": "v1.0.0", "commit": "286da3530c886a8f06838ea5dcfea63d289cc6a0",
         "url": "https://github.com/acuens/pack/releases/download/v1.0.0/acuens-pack-v1.0.0-source.tar.gz"}
 FILES = ["LICENSE", "include/acuens_pack.h", "src/apk_internal.h", "src/apk_util.c", "src/apk_hash.c", "src/apk_deflate.c"]
 

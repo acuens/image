@@ -921,7 +921,7 @@ static void test_quantize(void) {
 
 static void test_hashes(void) {
     enum { N = 10 };
-    uint64_t p[N], d[N], q, e;
+    uint64_t p[N], d[N], q = 0, e = 0;
     int i, k, least_p = 64, least_d = 64, most_p = 0, most_d = 0;
     aimg_image m[N];
     for (i = 0; i < N; i++) {

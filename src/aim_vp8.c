@@ -1025,7 +1025,7 @@ static void try_chroma(const venc *e, const uint8_t *const src[2], uint8_t *cons
                        int16_t *l) {
     const size_t s = e->f.cs;
     int64_t best = INT64_MAX;
-    uint8_t keep[2][64];
+    uint8_t keep[2][64] = {{0}}; /* always set by the first mode; GCC at -O3 does not see it and warns */
     int mode, k, i;
     for (mode = 0; mode < 4; mode++) {
         uint8_t px[2][64];
@@ -1100,7 +1100,7 @@ static void decide(venc *e) {
                 predict(DC_PRED, c[0], cs, c[0], cs, 8, x > 0, y > 0);
                 predict(DC_PRED, c[1], cs, c[1], cs, 8, x > 0, y > 0);
             } else {
-                uint8_t px[256];
+                uint8_t px[256] = {0}; /* always set by try16, as keep in try_chroma */
                 int16_t l4[256];
                 macro m4;
                 const int64_t score = try16(e, e->s.y + yo, p, x > 0, y > 0, nz, nl, m, l, px);

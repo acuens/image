@@ -25,7 +25,8 @@ Deflate, CRC-32, the PNG row predictors and BLAKE3 are public functions of acuen
 holds its version, commit, URL and the SHA-256 of the six files used. `./build.sh deps` takes them from
 `ACUENS_PACK_DIR`, from the cache in `build/_deps/`, or from the release (at most 2 MB/s, the tarball's
 hash first), and checks every file each time. `./build.sh update-deps TAG` moves the lock; for the version
-that is locked already it only fills in the tarball's hash, and refuses if a file differs.
+that is locked already it only takes the commit and the tarball's hash from the release, and refuses if a
+file differs. `LOCK` in `test/audit.py` names version and commit a second time: change it as well.
 
 The three sources (utilities, hashes, Deflate) are compiled as they are into an archive of their own,
 `libacuens_pack.a`; `libacuens_image.a` holds `aim_*.o` only. So a program that links acuens/pack itself
@@ -119,7 +120,8 @@ Whatever goes wrong while writing, the old file is still whole and no other is l
 
 The same sources without `aim_os.c`, `--target=wasm32 -nostdlib`: no WASI, no import. The allocator keeps freed
 blocks in a list by address and merges neighbours; sizes near 4 GiB are refused before they are rounded, so the
-top of memory cannot wrap. `test/wasm_host.mjs` runs every format, and those sizes, in Node.
+top of memory cannot wrap. The stack (256 KiB) comes first in memory, `--stack-first`: running over it traps
+instead of writing over the data. `test/wasm_host.mjs` runs every format, and those sizes, in Node.
 
 ## Room for more formats
 

@@ -513,7 +513,8 @@ bench() {
 # ------------------------------------------------------------------ WebAssembly, ARM64
 
 # the library for wasm32: no C library (no header beyond the compiler's own), nothing imported; the
-# aimg_wasm_ functions and every public one but those for files exported. Returns 0 with a fresh
+# aimg_wasm_ functions and every public one but those for files exported. The stack comes first in
+# memory: running over it traps, where it would otherwise write over the data. Returns 0 with a fresh
 # build/acuens_image.wasm; 2 when there is no clang or the probe shows it has no wasm32 target; 1 on
 # any other failure (never a stale file)
 build_wasm() {
@@ -536,7 +537,7 @@ build_wasm() {
         objs+=("$dir/$(basename "${src%.c}").o")
         "$c" "${flags[@]}" "${PACK_FLAGS[@]}" -c -o "$dir/$(basename "${src%.c}").o" "$src" || { echo "wasm: $src does not compile" >&2; return 1; }
     done
-    if ! "$c" "${flags[@]}" -Wl,--no-entry -Wl,-z,stack-size=262144 -Wl,--gc-sections -Wl,--strip-all \
+    if ! "$c" "${flags[@]}" -Wl,--no-entry -Wl,--stack-first -Wl,-z,stack-size=262144 -Wl,--gc-sections -Wl,--strip-all \
         "${exports[@]}" -o build/acuens_image.wasm "${CORE_SRC[@]}" src/aim_wasm.c "${objs[@]}"; then
         rm -f build/acuens_image.wasm
         echo "wasm: the wasm32 build failed" >&2
